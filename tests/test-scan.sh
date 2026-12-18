@@ -46,6 +46,7 @@ check "one notification for 101"   [ "$(notified_count 101 1)" = 1 ]
 check "the notification says why"  grep -q 'Rogue process: kioworker (101).*100% CPU for 5m: dead-socket' "$T/notified"
 check "events log"                 grep -q 'flagged 101 kioworker cpu=100% busy=5m dead-socket' "$STATE/events.log"
 check "list shows it"              same "$("$RB" list 2>/dev/null | cut -f1,5)" $'101\tkioworker'
+check "list's row is scan's row"   same "$("$RB" list 2>/dev/null)" "$SCAN_OUT"
 
 echo "-- 10 minutes: the helper joins; a restarted pid starts over"
 step; mkproc 106 restarter 0 999

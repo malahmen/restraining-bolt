@@ -55,7 +55,7 @@ set -euo pipefail
 shopt -s nullglob
 
 SCRIPT_NAME="restraining-bolt"
-VERSION="0.1.0"
+VERSION="0.1.1"
 
 # ---- gum-free status output (stderr; stdout stays clean for data) ------------
 _ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -499,12 +499,13 @@ cmd_scan() {
 cmd_list() {
     (( $# == 0 )) || usage_die "list takes no arguments"
     [[ -f "$FLAGGED_FILE" ]] || { info "no scan yet"; return 0; }
-    local first pid st rest n=0
+    local first pid st cpu dur reasons comm cmd n=0
     read -r _ first < "$FLAGGED_FILE" || true
-    while IFS=$'\t' read -r pid st rest; do
+    while IFS=$'\t' read -r pid st cpu dur reasons comm cmd; do
         [[ "$pid" =~ ^[0-9]+$ ]] || continue
         proc_stat "$pid" 2>/dev/null && [[ "$PS_START" == "$st" ]] || continue
-        printf '%s\t%s\n' "$pid" "$rest"; n=$((n + 1))
+        # The same row as scan prints (the file keeps the bare number).
+        printf '%s\t%s%%\t%s\t%s\t%s\t%s\n' "$pid" "${cpu%\%}" "$dur" "$reasons" "$comm" "$cmd"; n=$((n + 1))
     done < "$FLAGGED_FILE"
     [[ -t 2 ]] && info "${n} flagged, from the scan $(fmt_dur $(( $(now_ms) - ${first:-0} ))) ago"
     return 0
