@@ -1,0 +1,62 @@
+name: ci
+
+# Every push and pull request. The suites need no network, no tokens and no
+# desktop: they run against a fake /proc and /sys tree with a fixed clock and
+# stubbed ss and notify-send. test-kill.sh and test-live.sh use real
+# processes, but only throwaway ones the test started.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools the runner may lack
+        # GitHub's ubuntu-latest has them all; the Gitea act_runner image may
+        # not have shellcheck, ss (iproute2) or python3. Without the last two
+        # test-live.sh skips, so they are installed rather than left out.
+        run: |
+          missing=()
+          command -v shellcheck >/dev/null || missing+=(shellcheck)
+          command -v ss >/dev/null || missing+=(iproute2)
+          command -v python3 >/dev/null || missing+=(python3)
+          if (( ${#missing[@]} )); then
+            echo "installing: ${missing[*]}"
+            sudo_cmd=""; [ "$(id -u)" -ne 0 ] && sudo_cmd=sudo
+            $sudo_cmd apt-get update -qq
+            $sudo_cmd apt-get install -y -qq --no-install-recommends "${missing[@]}"
+          fi
+
+      - name: Versions
+        # Printed because a suite that behaves differently on the runner than
+        # on a workstation is the thing hardest to debug from a log alone.
+        run: |
+          set -o pipefail
+          bash --version | head -1
+          shellcheck --version | sed -n 2p
+          ss --version
+          python3 --version
+
+      - name: shellcheck
+        # Globbed, not listed: a named list quietly stops covering the next
+        # test file somebody adds.
+        run: shellcheck -S warning -x restraining-bolt.sh tests/*.sh
+
+      - name: tests
+        # Never as root: as root every process is "yours", which is not what
+        # the ownership checks are about, and a mistake could signal the
+        # container's init. The Gitea act_runner job is root, so there the
+        # suite runs as a throwaway user that owns the checkout.
+        run: |
+          if [ "$(id -u)" -ne 0 ]; then exec tests/run-all.sh; fi
+          id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+          chown -R ci: "$GITHUB_WORKSPACE"
+          exec runuser -u ci -- env HOME=/home/ci PATH="$PATH" tests/run-all.sh
